@@ -55,6 +55,26 @@ v2.0.2 —— 修复渐入档位方向
   窗口最右最新字符最淡（33%）、最左最旧字符最亮（95%），与字符推进方向一致。
 - 用户重启 Kimi Code 后确认效果正常。
 
+v2.0.3 —— 修复"仍会停在思考区、需要手动滑到底部"
+- 根因：补丁自动点击已结束的 .think-head（如思考结束 Kimi 自动折叠后按"保持展开"重新展开）
+  会让 Kimi 滚动引擎调用 hold()，切到 anchored 模式 200ms；引擎只在两种情况下恢复跟随：
+  1) hold 到期时距底部 ≤1px（引擎常量 iA=1）；
+  2) anchored 期间收到向下滚动且距底部 ≤24px（followThreshold=24）的滚动事件。
+  旧代码只在点击后约 2 帧检查一次 gap，且要求 gap>2 才写 scrollTop：
+  - 若此时恰好在底部（gap≤2，例如思考块刚折叠被 clamp 到底、或思考块很短），
+    不写 scrollTop → 不会触发滚动事件；随后新内容/展开动画把底部推远，
+    200ms 后 gap 早已 >1px，引擎不再恢复跟随 → 页面停在思考区。
+  - 若点击瞬间 Kimi 引擎同步滞后一帧（新一批文字刚到、scrollTop 还没跟上），
+    gap 可能 >2，旧判定误以为用户不在底部 → 同样不恢复。
+- 修复：
+  1) 跟随判定改用引擎自己的状态：.panes.chat-scroll 含 is-following 即视为在底部，
+     没有该类时用 2px 容差兜底；不再只看瞬时 gap≤2。
+  2) 用逐帧"钉底"循环（最长 500ms）替换单次 2 帧写入：每帧若未恢复 is-following 且
+     gap>0 就写 scrollTop=scrollHeight（触发引擎的 anchored→follow 路径），
+     gap=0 时保持等待（hold 到期 200ms 引擎会自行恢复），直到 is-following 回来即停。
+  3) 用户意图保护：钉底期间捕获到向上滚轮（deltaY<0）或 scrollTop 上移超过 4px
+     （且不是内容缩短导致的 clamp）立即停止，不抢用户的手动滚动。
+
 
 【分发包】
 ----------
@@ -64,19 +84,25 @@ v2.0.2 —— 首次发布到 GitHub（pzwithu/kimi-smooth-stream）：
 - Releases 提供 kimi-smooth-stream.zip（解压后是 kimi-smooth-stream/ 目录，结构与仓库一致）。
 - 本地开发测试脚本（test/，含本机路径与会话 ID）不随仓库发布。
 
+v2.0.3 —— 发布滚动跟随修复（pzwithu/kimi-smooth-stream）：
+- 仓库与 Release 附件 kimi-smooth-stream.zip 同步更新到 v2.0.3。
+
 
 【当前验证结果】
 ----------------
 - 源码 node --check 通过；node install.mjs 安装后 boot.js node --check 通过。
-- 本机安装 smooth-stream v2.0.2 后：boot.js 69385 字节，SHA256
-  4098f9bc38881050dbcd2389b8a3b1b060f018ba58518588eba4d97f03166ada；
+- 本机安装 smooth-stream v2.0.3 后：boot.js 71390 字节（安装脚本 bytesAfter 70777），SHA256
+  6656893fbbdc6f2453fea40b3de5ab72684b8ae5b5e94215950b4bb78b8d576f；
   原版备份在 %USERPROFILE%\.kimi-code\kimi-smooth-stream-backup\boot.js。
-- 已安装页面实测：window.__kimiSmoothStream.version 为 2.0.2，页面无报错，
+- 已安装页面实测：window.__kimiSmoothStream.version 为 2.0.3，页面无报错，
   动画结束后无高亮残留，思考块滚动跟随状态正常（panesFollowing: true），
   与 kimi-usage-patch 的胶囊、状态条共存正常。
+- 滚动跟随回归测试（本地 test/think-scroll-stuck.mjs，真实 Kimi 页面 + 真实滚动引擎）：
+  v2.0.2 复现：思考块结束自动点击后在 hold 期间同帧新增 160px 内容，
+  800ms 后 following=false、gap 1258px、出现"跳到最新消息"按钮（卡住）；
+  v2.0.3 同场景：following=true、gap 0、思考块正确展开、无页面报错。
 - E2E 模拟测试（本地 test/smooth-e2e-sim.mjs）全部通过：
   300 字/秒最大积压 24、800 字/秒 64、3200 字/秒 256；每帧最大推进 7 / 18 / 71 字；
-  渐入窗口每次推进持续 5–9 帧；方向错误样本 0（186 / 71 / 47 样本）；
+  渐入窗口每次推进持续 5–9 帧；方向错误样本 0（188 / 69 / 46 样本）；
   DOM 文本零截断；启动失败 0；推进结束后高亮清零；跨文本节点分段正常；
   单批 1200 字以上 / 编辑历史 / 实时档不触发动画；页面报错 0。
-- 用户重启 Kimi Code 后确认效果正常。

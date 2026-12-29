@@ -1,4 +1,4 @@
-/* kimi-smooth-stream v2.0.2
+/* kimi-smooth-stream v2.0.3
  * DOM-level smooth reveal for Kimi Code desktop/web.
  * Injects into resources/desktop-dist/boot.js. No dependencies.
  *
@@ -56,8 +56,14 @@
   var observer = null
   var quietUntil = performance.now() + QUIET_AFTER_LOAD_MS
   var lastPath = location.pathname
-  var scrollFixRaf = 0
-  var scrollFixRaf2 = 0
+  var FOLLOW_SLOP_PX = 2
+  var PIN_MAX_MS = 500
+  var PIN_USER_UP_PX = 4
+  var pinRaf = 0
+  var pinUntil = 0
+  var pinTop = 0
+  var pinHeight = 0
+  var pinWheel = null
 
   function getActiveSid() {
     var el = document.querySelector('.se.on[data-session-id]')
@@ -535,25 +541,68 @@
     return document.querySelector('.panes.chat-scroll') || document.querySelector('.panes')
   }
 
-  function isAtBottom(sc) {
-    return !!sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight <= 2
+  function wasFollowing(sc) {
+    if (!sc) return false
+    if (sc.classList.contains('is-following')) return true
+    return sc.scrollHeight - sc.scrollTop - sc.clientHeight <= FOLLOW_SLOP_PX
   }
 
-  // Clicking a finished .think-head makes Kimi's scroll engine call hold(),
-  // which switches it to the anchored mode (stops following). If we were at
-  // the bottom before our automatic click, scroll back to the bottom on the
-  // next frames so the engine flips back to "follow".
+  // Clicking a finished .think-head makes Kimi's scroll engine call hold():
+  // it anchors to that element for 200ms and only resumes following when the
+  // scroller is within ~1px of the bottom at expiry, or when a downward scroll
+  // lands within its 24px followThreshold while anchored. A single scroll write
+  // two frames later misses both when the scroller is already at the bottom
+  // (gap 0, no scroll event) or when the engine's own sync lags one frame.
+  // Keep pinning to the bottom every frame until is-following returns; stop
+  // as soon as the user scrolls up so we never fight manual scrolling.
+  function stopPin() {
+    if (pinRaf) {
+      cancelAnimationFrame(pinRaf)
+      pinRaf = 0
+    }
+    if (pinWheel) {
+      window.removeEventListener('wheel', pinWheel, true)
+      pinWheel = null
+    }
+  }
+
+  function pinFrame() {
+    pinRaf = 0
+    var sc = getScroller()
+    if (!sc || !sc.isConnected) { stopPin(); return }
+    if (sc.classList.contains('is-following')) { stopPin(); return }
+    if (performance.now() > pinUntil) { stopPin(); return }
+    var cur = sc.scrollTop
+    var sh = sc.scrollHeight
+    if (cur < pinTop - PIN_USER_UP_PX) {
+      if (sh < pinHeight - 1) {
+        pinTop = cur
+      } else {
+        stopPin()
+        return
+      }
+    }
+    pinHeight = sh
+    if (sh - cur - sc.clientHeight > 0) {
+      sc.scrollTop = sh
+      pinTop = sc.scrollTop
+    }
+    pinRaf = requestAnimationFrame(pinFrame)
+  }
+
   function scheduleScrollRestore(sc) {
-    if (!sc || scrollFixRaf) return
-    scrollFixRaf = requestAnimationFrame(function () {
-      scrollFixRaf = 0
-      scrollFixRaf2 = requestAnimationFrame(function () {
-        scrollFixRaf2 = 0
-        if (!sc.isConnected) return
-        var gap = sc.scrollHeight - sc.scrollTop - sc.clientHeight
-        if (gap > 2) sc.scrollTop = sc.scrollHeight
-      })
-    })
+    if (!sc) return
+    pinUntil = performance.now() + PIN_MAX_MS
+    if (pinRaf) return
+    pinTop = sc.scrollTop
+    pinHeight = sc.scrollHeight
+    if (!pinWheel) {
+      pinWheel = function (e) {
+        if (e.deltaY < 0) stopPin()
+      }
+      window.addEventListener('wheel', pinWheel, { passive: true, capture: true })
+    }
+    pinRaf = requestAnimationFrame(pinFrame)
   }
 
   function syncThink(el) {
@@ -581,9 +630,9 @@
     var head = el.querySelector('.think-head')
     if (!head) return
     var sc = getScroller()
-    var wasAtBottom = isAtBottom(sc)
+    var following = wasFollowing(sc)
     head.click()
-    if (!streaming && wasAtBottom) scheduleScrollRestore(sc)
+    if (!streaming && following) scheduleScrollRestore(sc)
   }
 
   function scanThinkIn(node) {
@@ -738,7 +787,7 @@
   }
 
   window.__kimiSmoothStream = {
-    version: '2.0.2',
+    version: '2.0.3',
     get settings() { return Object.assign({}, settings) },
     set: setSettings,
     togglePanel: togglePanel,

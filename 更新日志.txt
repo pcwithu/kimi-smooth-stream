@@ -1,0 +1,82 @@
+Kimi Code 丝滑流式输出补丁 更新日志
+====================================
+项目只有一个工具：kimi-smooth-stream（前端显示补丁，向 resources/desktop-dist/boot.js
+追加带标记块的脚本，可完整移除）。不联网、不收集数据、不装插件、不占后台进程。
+
+版本号规则：补丁版本与分发包版本一致；"分发包"指打给朋友用的压缩包。
+
+
+【kimi-smooth-stream】
+---------------------
+v1.0.0 —— 初版实现
+- 做法：向 boot.js 注入脚本，用 MutationObserver 监听回复正文（.markdown-renderer），
+  每帧截断文本节点逐字推进（丝滑档 65 字/秒、均衡档 130 字/秒），
+  配 6 档对数渐入；Alt+Shift+S 打开设置面板（启用 / 平滑节奏 / 渐入效果 /
+  思考（输出中）/ 思考（完成后）/ 减弱动画）。
+- 思考块自动展开/折叠：输出中默认展开、结束后保持展开或自动折叠；
+  用户手动点过的思考块不再干预（userThinks 保护）。
+- 实测问题：
+  1) 每帧改 nodeValue 触发重排，同时每帧重建 6 个 Highlight Range、
+     MutationObserver 监听全文档，与 Kimi 自带的 markstream smoothStreaming
+     （约 20 fps、最多 3000 字/秒、每次最多 160 字）叠加，出现轻微闪烁和卡顿；
+  2) 输出很快时（单批超过 1200 字、或一次性看到首块父节点）直接跳过动画；
+  3) 思考块结束后自动点击 .think-head 会触发 Kimi 滚动引擎的 hold()，
+     页面切到锚定模式停止跟随，停在思考区域，需要手动滑到底部。
+
+v2.0.0 —— 重写渲染核心（不再改 DOM 文本）
+- 渲染方式改为 CSS Custom Highlight：DOM 文本保持完整，用
+  ::highlight(kimi-ss-hide){color:transparent} 把尚未显现的字符变透明，
+  用 10 档 ::highlight(kimi-ss-fade-0..9) 做渐入，不再每帧改写文本节点、不再触发重排。
+- 每个 .markdown-renderer 维护整块字符游标（shown / total），跨文本节点分段
+  （按钮、role=button、aria-hidden、.sr-only、script/style/noscript/textarea 等 UI 文本不参与）。
+- 自适应速率：rate = max(基础速度, backlog / tau)；活跃期 tau=0.06s，
+  空闲超过 120ms 后 tau=0.28s 收尾；上限 MAX_CPS=6000 字/秒，
+  待显示积压超过 MAX_BACKLOG=2500 字时直接快进截断。
+- 流式判定：只看最后两个 .a-msg 内的 .markdown-renderer；新渲染器总长 ≤ 80 字
+  且不在静默期才从 0 渐显；页面载入后 1.2s 内、切换会话（pathname 或侧栏
+  .se.on[data-session-id] 变化）、同批出现 ≥3 个新渲染器、单批增长 > 1200 字
+  都按"非流式内容"直接全亮，历史消息不重放动画。
+- 实时档、减弱动画或浏览器不支持 CSS.highlights 时不改动画面。
+- 思考块滚动修复：自动点击 .think-head 前记录滚动容器（.panes.chat-scroll）是否在底部，
+  若在底部，两帧 rAF 后把 scrollTop 拉回底部，让 Kimi 滚动引擎恢复跟随。
+- 对外暴露 window.__kimiSmoothStream（version / settings / set / togglePanel / stats）。
+
+v2.0.1 —— 参数调整（解决"渐显滞后、整段发灰"）
+- FADE_MS 280 → 150；FADE_MIN_CHARS 6 → 4；FADE_MAX_CHARS 48 → 1200。
+- CATCHUP_TAU 0.22 拆分为 CATCHUP_TAU_ACTIVE 0.06、CATCHUP_TAU_IDLE 0.28、
+  CATCHUP_IDLE_AFTER_MS 120。
+- MAX_CPS 3200 → 6000；新增 MAX_BACKLOG 2500。
+- 渐入起点亮度从 18% 改为 33%，最亮 95%。
+- 实测问题：渐入窗口方向写反，窗口最右（最新）字符最暗、最左（最旧）字符最亮，
+  表现为"前面的字还灰着，后面的字已经出来了"。
+
+v2.0.2 —— 修复渐入档位方向
+- paintAll 的区间改为 (FADE_BUCKETS - 1 - b) 反向分配：
+  窗口最右最新字符最淡（33%）、最左最旧字符最亮（95%），与字符推进方向一致。
+- 用户重启 Kimi Code 后确认效果正常。
+
+
+【分发包】
+----------
+v2.0.2 —— 首次发布到 GitHub（pzwithu/kimi-smooth-stream）：
+- 仓库包含 install.mjs / restore.mjs / src/smooth-stream.js /
+  README.md / 使用说明.txt / 给AI的安装说明.md / 更新日志.txt / LICENSE。
+- Releases 提供 kimi-smooth-stream.zip（解压后是 kimi-smooth-stream/ 目录，结构与仓库一致）。
+- 本地开发测试脚本（test/，含本机路径与会话 ID）不随仓库发布。
+
+
+【当前验证结果】
+----------------
+- 源码 node --check 通过；node install.mjs 安装后 boot.js node --check 通过。
+- 本机安装 smooth-stream v2.0.2 后：boot.js 69385 字节，SHA256
+  4098f9bc38881050dbcd2389b8a3b1b060f018ba58518588eba4d97f03166ada；
+  原版备份在 %USERPROFILE%\.kimi-code\kimi-smooth-stream-backup\boot.js。
+- 已安装页面实测：window.__kimiSmoothStream.version 为 2.0.2，页面无报错，
+  动画结束后无高亮残留，思考块滚动跟随状态正常（panesFollowing: true），
+  与 kimi-usage-patch 的胶囊、状态条共存正常。
+- E2E 模拟测试（本地 test/smooth-e2e-sim.mjs）全部通过：
+  300 字/秒最大积压 24、800 字/秒 64、3200 字/秒 256；每帧最大推进 7 / 18 / 71 字；
+  渐入窗口每次推进持续 5–9 帧；方向错误样本 0（186 / 71 / 47 样本）；
+  DOM 文本零截断；启动失败 0；推进结束后高亮清零；跨文本节点分段正常；
+  单批 1200 字以上 / 编辑历史 / 实时档不触发动画；页面报错 0。
+- 用户重启 Kimi Code 后确认效果正常。

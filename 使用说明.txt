@@ -1,0 +1,136 @@
+Kimi Code 丝滑流式输出补丁 使用说明
+====================================
+
+仓库/压缩包里有以下文件：
+  install.mjs          安装脚本：把补丁写入 Kimi Code 的 boot.js（带标记块，可移除）
+  restore.mjs          还原脚本：移除补丁（或从备份还原原版 boot.js）
+  src/smooth-stream.js 补丁本体（安装脚本读取它写入 boot.js）
+  README.md            项目简介与快速上手
+  使用说明.txt         本文件
+  给AI的安装说明.md    给 AI 助手的安装指引
+  更新日志.txt         全部版本迭代记录
+  LICENSE              MIT 许可
+
+全部是本地脚本，不联网、不收集任何数据、不装插件、不占后台进程、不花模型 token；
+安装时自动备份原版，可一键还原。
+
+
+一、这个补丁解决什么问题
+------------------------
+Kimi Code 的回复是流式的，但文字是一批一批"跳"出来的。本补丁让回复文字按固定节奏
+逐字显现，新出现的字带柔和渐入，看起来更平滑；同时管理思考块的展开/折叠，
+并修复自动切换思考块后页面停在思考区、需要手动滑到底部的问题。
+
+   - 不改页面文字：DOM 里始终是完整文本，只把还没轮到的字符用 CSS 高亮变透明，
+     复制、搜索、历史记录都不受影响。
+   - 平滑节奏：实时（不做平滑）/ 均衡（基础约 130 字/秒）/ 丝滑（基础约 65 字/秒，默认）。
+     输出很快时自动提速追赶，不会越拖越远。
+   - 渐入效果：新字约 150ms 从浅到深柔和出现。
+   - 思考块管理：输出中可设展开/折叠；完成后可设保持展开或自动折叠；
+     你手动点过的思考块不再被自动干预。
+   - 底部跟随修复：自动切换已结束的思考块后，若视角原本在底部，会拉回底部继续跟随。
+
+
+二、需要什么
+------------
+- Windows 上已安装的 Kimi Code 桌面版
+- Node.js（命令行里能运行 node 即可；没有的话去 https://nodejs.org 装 LTS 版）
+
+
+三、安装步骤
+------------
+1. 完全退出 Kimi Code（右下角托盘图标也要退出，确保任务管理器里没有 Kimi Code 进程）。
+2. 把压缩包解压到任意目录（例如桌面）。
+3. 打开终端（命令提示符 / PowerShell），进入解压后的 kimi-smooth-stream 文件夹，运行：
+
+       node install.mjs
+
+   脚本会自动查找 Kimi Code 的 resources\desktop-dist\boot.js
+   （默认 D:\Agents\Kimi Code，也会找 C:\Agents\Kimi Code、D:\Kimi Code、
+   C/D/E/F:\Kimi Code、%LOCALAPPDATA%\Programs\Kimi Code、Program Files\Kimi Code 等）。
+   输出里看到 "ok": true 和 sha256After 即成功。
+   脚本写入前会先在临时文件上做语法校验，校验不通过不会修改 boot.js。
+   原版会自动备份到 %USERPROFILE%\.kimi-code\kimi-smooth-stream-backup\boot.js。
+
+4. 重新启动 Kimi Code，发一条消息验证：
+   - 回复文字按节奏逐字显现，新字有柔和渐入；
+   - 思考块按设置展开/折叠，输出过程中页面继续跟随到底部；
+   - 按 Alt+Shift+S 能打开"丝滑流式输出"设置面板。
+
+
+如果提示"找不到 Kimi Code 的 resources/desktop-dist"：说明 Kimi Code 装在非常规位置。
+先找到有 Kimi Code.exe 的那个安装目录，然后设置环境变量再运行（把路径换成你的实际路径）：
+
+   cmd：
+       set KIMI_DESKTOP_DIST=C:\你的路径\Kimi Code\resources\desktop-dist
+       node install.mjs
+   PowerShell：
+       $env:KIMI_DESKTOP_DIST='C:\你的路径\Kimi Code\resources\desktop-dist'
+       node install.mjs
+
+如果提示写入失败：通常是 Kimi Code 还在运行占用了文件，退出后再试；
+如果 Kimi Code 装在 C:\Program Files 下，需要以管理员身份打开终端。
+
+
+四、使用（Alt+Shift+S 设置面板）
+--------------------------------
+在 Kimi Code 界面按 Alt+Shift+S 打开/关闭面板（也可以点面板右上角 ×）。
+面板在窗口右上角，改动即时生效并保存：
+
+   启用             总开关
+   平滑节奏         实时（按 Kimi 原始速度） / 均衡（基础约 130 字/秒） / 丝滑（基础约 65 字/秒，默认）
+   渐入效果         开 / 关
+   思考（输出中）   展开 / 折叠
+   思考（完成后）   保持展开 / 自动折叠
+   减弱动画         跟随系统 / 强制平滑 / 强制关闭
+
+说明：
+- 输出很快时补丁会自动提速追赶（最高 6000 字/秒）；待显示积压超过 2500 字时直接快进到最新内容。
+- "实时"档等同于关闭平滑；"减弱动画"为"跟随系统"且系统开启"减弱动态效果"时也会暂停动画。
+- 历史消息、切换会话、整段重建（单批超过 1200 字）不播放动画，直接完整显示。
+- 设置保存在 Kimi Code 的本地存储里（localStorage），仅本机生效。
+
+
+五、还原
+--------
+在 kimi-smooth-stream 文件夹里运行：
+
+       node restore.mjs
+
+只移除 boot.js 里本补丁的标记块（/*==kimi-smooth-stream:start==*/ …
+/*==kimi-smooth-stream:end==*/），不影响其它补丁。
+
+想直接还原到首次安装前的备份，运行：
+
+       node restore.mjs --from-backup
+
+注意：--from-backup 会用备份覆盖整个 boot.js，如果之后还装过别的 boot.js 补丁，
+那些补丁也会被一起还原掉。
+
+
+六、与其他补丁共存
+------------------
+与 kimi-usage-patch 等同样往 boot.js 追加标记块的补丁可以同时安装，互不影响。
+重复运行 node install.mjs 是幂等的：会先移除旧的本补丁标记块，再写入新版本。
+
+
+七、Kimi Code 更新后怎么办
+--------------------------
+Kimi Code 自动更新会覆盖 boot.js，补丁会失效。更新后重新运行一次 node install.mjs 即可。
+
+
+八、其他命令与说明
+------------------
+- node install.mjs --dry-run   只检查会改哪个文件、改前改后大小，不写入。
+- 如需查看运行状态，可在 Kimi Code 窗口的开发者工具控制台执行
+  window.__kimiSmoothStream.stats()。
+- 本地开发用的测试脚本（含本机路径与会话 ID）不随仓库发布。
+
+
+九、让 AI 帮你装
+----------------
+把整个压缩包解压后发给朋友，让他对 Kimi Code 或其他 AI 助手说：
+
+   "请阅读这个文件夹里的 给AI的安装说明.md，按步骤帮我安装 Kimi Code 丝滑流式输出补丁。"
+
+AI 会代他完成检查和执行。

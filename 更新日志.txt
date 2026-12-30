@@ -76,6 +76,30 @@ v2.0.3 —— 修复"仍会停在思考区、需要手动滑到底部"
      （且不是内容缩短导致的 clamp）立即停止，不抢用户的手动滚动。
 
 
+v2.1.0 —— 思考过程文本纳入平滑/渐入作用域（.think-text）
+- 问题（用户反馈）：关掉「渐入效果」后，思考过程文本变成一段一段跳出来；
+  检查发现补丁作用域只认回复正文 .markdown-renderer，思考块是 <pre class="think-text">，
+  从未被处理（fade 开/关模拟：思考块上高亮范围 0、activeScopes 0）。
+- 原因：Kimi 把思考内容渲染成 <pre class="think-text">，服务端以 item.delta（field=text）
+  逐段追加，前端每次整段替换 <pre> 文本，Kimi 自带的 markstream 平滑/淡入只作用于
+  .markdown-renderer；思考文本一次跳多少字取决于模型/网关吐增量的批次大小。
+- 修复：作用域选择器改为 SCOPE_SEL = '.markdown-renderer,.think-text'：
+  seedInitialScopes / closestRenderer / getTailRoots 兜底 / onMutations 的
+  markRenderer（新增节点 matches 判断与 querySelectorAll）全部改用 SCOPE_SEL。
+  思考块文本与回复正文共用同一套字符游标、隐藏高亮与 10 档渐入，受同样的
+  启用/节奏/渐入/减弱动画设置控制；历史消息仍不重放动画。
+- 测试：
+  - test/smooth-e2e-sim.mjs 新增 Scenario 6（思考块 .think-text 流式模拟）：
+    600 字按 20 字/50ms 追加，activeScopes 107 帧、隐藏高亮命中 <pre> 98 次、
+    渐入高亮命中 105 次，结束后 activeScopes=0、hide=0、文本无截断（600 字）。
+  - 原有场景回归不变（normal maxStep 7 / medium 18 / rapid 72，积压 24/64/256，
+    方向错误 0，页面报错 0）。
+  - 真实页面（已安装 boot.js v2.1.0）模拟思考块追加：40 帧活跃、30 次隐藏、
+    38 次渐入，结束清零，文本长度 352=预期，无页面报错；tracked 作用域 13（含 5 个思考块）。
+  - test/think-scroll-stuck.mjs 滚动跟随回归通过（following=true、gap 0）；
+    test/verify-installed.mjs 通过（v2.1.0、高亮无残留、胶囊/状态条正常）。
+
+
 【分发包】
 ----------
 v2.0.2 —— 首次发布到 GitHub（pzwithu/kimi-smooth-stream）：
@@ -87,16 +111,21 @@ v2.0.2 —— 首次发布到 GitHub（pzwithu/kimi-smooth-stream）：
 v2.0.3 —— 发布滚动跟随修复（pzwithu/kimi-smooth-stream）：
 - 仓库与 Release 附件 kimi-smooth-stream.zip 同步更新到 v2.0.3。
 
+v2.1.0 —— 发布思考过程文本平滑/渐入（pzwithu/kimi-smooth-stream）：
+- 仓库与 Release 附件 kimi-smooth-stream.zip 同步更新到 v2.1.0。
+
 
 【当前验证结果】
 ----------------
 - 源码 node --check 通过；node install.mjs 安装后 boot.js node --check 通过。
-- 本机安装 smooth-stream v2.0.3 后：boot.js 71390 字节（安装脚本 bytesAfter 70777），SHA256
-  6656893fbbdc6f2453fea40b3de5ab72684b8ae5b5e94215950b4bb78b8d576f；
+- 本机安装 smooth-stream v2.1.0 后：boot.js 84353 字节，SHA256
+  eb1ae532da081a6b1182ede6c49219a62d58b700a7675a3a3790e1deda689cef；
   原版备份在 %USERPROFILE%\.kimi-code\kimi-smooth-stream-backup\boot.js。
-- 已安装页面实测：window.__kimiSmoothStream.version 为 2.0.3，页面无报错，
+- 已安装页面实测：window.__kimiSmoothStream.version 为 2.1.0，页面无报错，
   动画结束后无高亮残留，思考块滚动跟随状态正常（panesFollowing: true），
-  与 kimi-usage-patch 的胶囊、状态条共存正常。
+  tracked 作用域 13（含 5 个思考块），与 kimi-usage-patch 的胶囊、状态条共存正常。
+- 思考块真实页面模拟（test 外 ad-hoc）：.think-text 追加 8 批文本，
+  40 帧活跃、隐藏高亮命中 30 次、渐入高亮命中 38 次，结束清零，文本无截断，页面报错 0。
 - 滚动跟随回归测试（本地 test/think-scroll-stuck.mjs，真实 Kimi 页面 + 真实滚动引擎）：
   v2.0.2 复现：思考块结束自动点击后在 hold 期间同帧新增 160px 内容，
   800ms 后 following=false、gap 1258px、出现"跳到最新消息"按钮（卡住）；
@@ -105,4 +134,6 @@ v2.0.3 —— 发布滚动跟随修复（pzwithu/kimi-smooth-stream）：
   300 字/秒最大积压 24、800 字/秒 64、3200 字/秒 256；每帧最大推进 7 / 18 / 71 字；
   渐入窗口每次推进持续 5–9 帧；方向错误样本 0（188 / 69 / 46 样本）；
   DOM 文本零截断；启动失败 0；推进结束后高亮清零；跨文本节点分段正常；
-  单批 1200 字以上 / 编辑历史 / 实时档不触发动画；页面报错 0。
+  单批 1200 字以上 / 编辑历史 / 实时档不触发动画；
+  思考块 .think-text 流式模拟（20 字/50ms，600 字）：活跃 107 帧、隐藏 98 次、
+  渐入 105 次，结束清零、文本 600 字无截断；页面报错 0。

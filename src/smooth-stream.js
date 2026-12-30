@@ -1,20 +1,22 @@
-/* kimi-smooth-stream v2.0.3
+/* kimi-smooth-stream v2.1.0
  * DOM-level smooth reveal for Kimi Code desktop/web.
  * Injects into resources/desktop-dist/boot.js. No dependencies.
  *
  * Kimi's markstream renderer already commits streamed markdown at ~20 fps
  * (smoothStreaming). v1 truncated text nodes every frame, fighting that
  * renderer and forcing a reflow per frame. v2 leaves DOM text untouched:
- * each streaming .markdown-renderer gets a character cursor of already
- * revealed chars, and not-yet-revealed chars are made transparent with CSS
- * Custom Highlight. The cursor advances once per animation frame at an
- * adaptive rate, so height only changes when Kimi itself commits a batch.
+ * each streaming .markdown-renderer (reply markdown) and .think-text
+ * (thinking block <pre>) gets a character cursor of already revealed chars,
+ * and not-yet-revealed chars are made transparent with CSS Custom Highlight.
+ * The cursor advances once per animation frame at an adaptive rate, so height
+ * only changes when Kimi itself commits a batch.
  */
 ;(function () {
   'use strict'
   if (window.__kimiSmoothStream) return
 
   var STORAGE_KEY = 'kimi-smooth-stream:v1'
+  var SCOPE_SEL = '.markdown-renderer,.think-text'
   var DEFAULTS = {
     enabled: true,
     pace: 'silky',
@@ -40,7 +42,7 @@
   var THINK_SETTLE_WINDOW_MS = 4000
 
   var settings = loadSettings()
-  var scopes = new Map()      // .markdown-renderer el -> scope
+  var scopes = new Map()      // .markdown-renderer / .think-text el -> scope
   var animating = new Set()   // scopes currently being revealed
   var trackedThinks = new WeakSet()
   var userThinks = new WeakSet()
@@ -259,7 +261,7 @@
 
   function getTailRoots() {
     var ams = document.querySelectorAll('.a-msg')
-    var pool = ams.length ? ams : document.querySelectorAll('.markdown-renderer')
+    var pool = ams.length ? ams : document.querySelectorAll(SCOPE_SEL)
     var out = []
     for (var i = pool.length - 1; i >= 0 && out.length < 2; i--) out.push(pool[i])
     return out
@@ -275,7 +277,7 @@
   }
 
   function seedInitialScopes() {
-    var els = document.querySelectorAll('.markdown-renderer')
+    var els = document.querySelectorAll(SCOPE_SEL)
     for (var i = 0; i < els.length; i++) {
       if (scopes.has(els[i])) continue
       var sc = scanSegs(els[i])
@@ -292,7 +294,7 @@
   function closestRenderer(node) {
     var el = node && node.nodeType === 3 ? node.parentElement : node
     if (!el || el.nodeType !== 1 || !el.closest) return null
-    return el.closest('.markdown-renderer')
+    return el.closest(SCOPE_SEL)
   }
 
   function processFresh(el, now, quiet, tailRoots) {
@@ -477,9 +479,9 @@
             if (th) markRenderer(th)
           } else if (n.nodeType === 1) {
             if (host) continue
-            if (n.classList && n.classList.contains('markdown-renderer')) markRenderer(n)
+            if (n.matches && n.matches(SCOPE_SEL)) markRenderer(n)
             else if (n.querySelectorAll) {
-              var inner = n.querySelectorAll('.markdown-renderer')
+              var inner = n.querySelectorAll(SCOPE_SEL)
               for (var q = 0; q < inner.length; q++) markRenderer(inner[q])
             }
           }
@@ -787,7 +789,7 @@
   }
 
   window.__kimiSmoothStream = {
-    version: '2.0.3',
+    version: '2.1.0',
     get settings() { return Object.assign({}, settings) },
     set: setSettings,
     togglePanel: togglePanel,

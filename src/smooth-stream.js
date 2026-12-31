@@ -1,4 +1,4 @@
-/* kimi-smooth-stream v2.1.0
+/* kimi-smooth-stream v2.1.1
  * DOM-level smooth reveal for Kimi Code desktop/web.
  * Injects into resources/desktop-dist/boot.js. No dependencies.
  *
@@ -789,7 +789,7 @@
   }
 
   window.__kimiSmoothStream = {
-    version: '2.1.0',
+    version: '2.1.1',
     get settings() { return Object.assign({}, settings) },
     set: setSettings,
     togglePanel: togglePanel,

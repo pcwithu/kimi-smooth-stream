@@ -48,7 +48,7 @@ const stripped = (() => {
   if (j < 0) return original
   return original.slice(0, i) + original.slice(j + END.length)
 })()
-const next = stripped.replace(/\s*$/, '\n') + block
+const next = stripped.replace(/\s*$/, '') + block
 
 // Syntax check before touching the real file.
 const tmp = path.join(os.tmpdir(), `kimi-smooth-stream-check-${process.pid}.js`)
